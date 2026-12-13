@@ -20,7 +20,7 @@ This data dictionary defines the FOCUS billing columns, derived dimensions, and 
 | **`BilledCost`** | Metric | FOCUS Billing | Cash amount invoiced in the period; used for invoice reconciliation, **not** unit economics trends. |
 | **`EffectiveCost`** | Metric | FOCUS Billing | Amortized cost spreading upfront commitments evenly across their term and deducting `x_Credits`; `0` on `Purchase` rows. |
 | **`ListCost` / `ContractedCost`** | Metric | FOCUS Billing | Public list price and negotiated contracted price before commitment discounts. |
-| **`ConsumedQuantity` / `Unit`** | Metric / Dim | FOCUS Billing | Usage volume and unit (`Hours`, `GB`, `Tokens`, `Plan`, `Reservation`). |
+| **`ConsumedQuantity` / `Unit`** | Metric / Dim | FOCUS Billing | Usage volume and unit (`Hours`, `GB`, `Tokens`, `Plan`, `Reservation`); `Unit` selects denominators for resource efficiency metrics. |
 | **`CommitmentDiscountId`** | Dimension | FOCUS Billing | Identifier of the Savings Plan or Reservation covering the row (`NULL` if on-demand). |
 | **`CommitmentDiscountStatus`** | Dimension | FOCUS Billing | `Used` or `Unused` for commitment-covered usage; `NULL` on `Purchase`, on-demand, and Google Cloud rows. |
 | **`x_Credits`** | Metric | FOCUS Billing | Extended column capturing promotional/committed-use credits applied on Google Cloud rows (`EffectiveCost = BilledCost + x_Credits`). |
@@ -29,7 +29,10 @@ This data dictionary defines the FOCUS billing columns, derived dimensions, and 
 | **`is_tagged`** | Boolean | Derived (ETL) | `True` when `Tags` is non-null and parses into a non-empty JSON object. |
 | **`orders`** | Metric | `orders.csv` | Daily completed customer orders used as the business demand denominator. |
 | **Cost per 1,000 Orders** | KPI | `(EffectiveCost * 1000) / orders` | Business Unit Metric measuring cloud cost per 1,000 orders; also tracked on `Usage`-only `EffectiveCost` to exclude one-off `Tax`/`Credit`/`Adjustment` items. |
-| **Cost per GB Stored** | KPI | `Storage Usage EffectiveCost / Storage GB` | Technical efficiency metric tracking storage unit cost across `ConsumedUnit == 'GB'`. |
+| **Cost per GB Stored** | KPI | `Storage Usage EffectiveCost / Storage ConsumedQuantity` | Technical efficiency metric for usage rows with `ServiceCategory == 'Storage'` and `Unit == 'GB'`. |
+| **Cost per 1M Tokens** | KPI | `(AI Usage EffectiveCost * 1,000,000) / AI ConsumedQuantity` | Technical efficiency metric for usage rows with `ServiceCategory == 'AI and Machine Learning'` and `Unit == 'Tokens'`. |
 | **Tag Coverage %** | KPI | `(Tagged Usage EffectiveCost / Total Usage EffectiveCost) * 100` | Governance metric tracking cost-allocation readiness. |
 | **Commitment Utilization %** | KPI | `(Used EffectiveCost / (Used + Unused EffectiveCost)) * 100` | Share of commitment amortized cost actively utilized vs. idle waste. |
 | **Forecast Accuracy Rate** | KPI | `(Forecasted Spend - Actual Spend) / Forecasted Spend` | Standard FinOps signed variance metric (reported alongside `1 - |Error|/Forecast` or MAPE/MAE/RMSE for error magnitude). |
+
+`src/metrics.py` provides daily order unit economics, cost per resource unit, commitment utilization, and provider allocation calculations for dashboard and analysis workflows.
