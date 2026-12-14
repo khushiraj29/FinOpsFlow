@@ -19,6 +19,9 @@ finopsflow/
 │   ├── etl.py                # Cleaning, JSON tag parsing & FOCUS validation checks
 │   ├── metrics.py            # Unit economics, commitment waste & allocation
 │   └── models.py             # Z-score anomaly detection & spend forecasting
+├── tests/
+│   ├── test_pipeline.py      # Data generation and ETL tests
+│   └── test_metrics.py       # Unit economics and allocation tests
 ├── app.py                    # 4-tab interactive Streamlit dashboard
 ├── requirements.txt
 └── README.md
@@ -29,7 +32,7 @@ finopsflow/
 1. **Data Generation / Ingestion (`src/generate_data.py`):** Produces a 365-day FOCUS-conformant multi-cloud billing dataset and paired daily business orders, with realistic commitment amortization, an August 15 fleet downsizing (unused Savings Plan capacity), and a 5-day September S3 replication spike.
 2. **ETL & Validation (`src/etl.py`):** Normalizes empty strings to `NULL`, parses UTC timestamps and JSON `Tags`, runs 9 automated FOCUS accounting validation checks, and computes Tag Coverage %.
 3. **FinOps & Unit Economics Engine (`src/metrics.py`):** Calculates Cost per 1,000 Orders (on `EffectiveCost` and `Usage`-only `EffectiveCost`), `Used` vs. `Unused` commitment waste, resource efficiency metrics (Cost per GB Stored, Cost per 1M Tokens), and multi-cloud spend breakdowns.
-4. **Modeling (`src/models.py`):** Implements trailing 7-day Z-score anomaly detection (`z >= 3`) on `Usage` `EffectiveCost` and time-series spend forecasting evaluated via MAE, RMSE, MAPE, and Forecast Accuracy Rate.
+4. **Modeling (`src/models.py`):** Detects positive Usage spend anomalies against the preceding 7-day baseline (`z >= 3`) by subaccount. Forecasts daily Usage EffectiveCost using a trailing-mean baseline and reports walk-forward MAE, RMSE, MAPE, Forecast Accuracy Rate, and signed Forecast Variance.
 5. **Interactive Dashboard (`app.py`):** 4-tab Streamlit UI for Executive Unit Economics, Multi-Cloud Allocation & Tag Governance, Anomaly & Waste Tracking, and Forecasting.
 
 ## Quick Start

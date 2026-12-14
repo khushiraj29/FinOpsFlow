@@ -33,6 +33,7 @@ This data dictionary defines the FOCUS billing columns, derived dimensions, and 
 | **Cost per 1M Tokens** | KPI | `(AI Usage EffectiveCost * 1,000,000) / AI ConsumedQuantity` | Technical efficiency metric for usage rows with `ServiceCategory == 'AI and Machine Learning'` and `Unit == 'Tokens'`. |
 | **Tag Coverage %** | KPI | `(Tagged Usage EffectiveCost / Total Usage EffectiveCost) * 100` | Governance metric tracking cost-allocation readiness. |
 | **Commitment Utilization %** | KPI | `(Used EffectiveCost / (Used + Unused EffectiveCost)) * 100` | Share of commitment amortized cost actively utilized vs. idle waste. |
-| **Forecast Accuracy Rate** | KPI | `(Forecasted Spend - Actual Spend) / Forecasted Spend` | Standard FinOps signed variance metric (reported alongside `1 - |Error|/Forecast` or MAPE/MAE/RMSE for error magnitude). |
+| **Forecast Variance** | KPI | `(Forecasted Spend - Actual Spend) / Forecasted Spend` | Signed forecast bias; positive values indicate over-forecasting, negative values indicate under-forecasting. Report alongside error magnitude. |
+| **Forecast Accuracy Rate** | KPI | `max(0, 1 - sum(abs(Forecast - Actual)) / sum(Actual))` | Holdout accuracy based on total absolute error relative to actual spend; zero when absolute error is at least total actual spend. |
 
 `src/metrics.py` provides daily order unit economics, cost per resource unit, commitment utilization, and provider allocation calculations for dashboard and analysis workflows.
