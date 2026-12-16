@@ -76,5 +76,58 @@ class TestWeek1GeneratorAndETL(unittest.TestCase):
         self.assertGreater(stats["untagged_usage_effective_cost"], 24000.0)
 
 
+class TestWeek1ETLEdgeAndNegativeCases(unittest.TestCase):
+    """Verify edge-case tag parsing and failure detection in FOCUS validation rules."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        raw_focus, raw_orders = generate_finops_data()
+        cls.base_focus = clean_focus_dataframe(raw_focus.iloc[:20].copy())
+        cls.base_orders = clean_orders_dataframe(raw_orders.iloc[:5].copy())
+
+    def test_whitespace_and_malformed_json_tags_handled_safely(self) -> None:
+        raw_focus, _ = generate_finops_data()
+        sample = raw_focus.iloc[:3].copy()
+        sample.loc[sample.index[0], "Tags"] = "   "
+        sample.loc[sample.index[1], "Tags"] = "{malformed_json"
+        sample.loc[sample.index[2], "Tags"] = '["not-a-dict"]'
+
+        cleaned = clean_focus_dataframe(sample)
+        self.assertTrue(pd.isna(cleaned.iloc[0]["Tags"]))
+        self.assertFalse(cleaned["is_tagged"].any())
+        self.assertTrue(cleaned["tag_team"].isna().all())
+
+    def test_purchase_nonzero_effective_cost_fails_validation(self) -> None:
+        broken = self.base_focus.copy()
+        purchase_idx = broken[broken["ChargeCategory"] == "Purchase"].index[0]
+        broken.loc[purchase_idx, "EffectiveCost"] = 250.0
+
+        report = run_focus_validations(broken, self.base_orders)
+        row = report[report["check_name"] == "purchase_effective_cost_zero"].iloc[0]
+        self.assertEqual(row["status"], "FAIL")
+        self.assertEqual(int(row["failed_rows"]), 1)
+
+    def test_tax_mismatch_and_gcp_credit_mismatch_fail_validation(self) -> None:
+        broken = self.base_focus.copy()
+        tax_idx = broken[broken["ChargeCategory"] == "Tax"].index[0]
+        broken.loc[tax_idx, "EffectiveCost"] = float(broken.loc[tax_idx, "BilledCost"]) + 10.0
+
+        gcp_idx = broken[broken["ProviderName"] == "Google Cloud"].index[0]
+        broken.loc[gcp_idx, "EffectiveCost"] = float(broken.loc[gcp_idx, "EffectiveCost"]) + 5.0
+
+        report = run_focus_validations(broken, self.base_orders)
+        tax_row = report[report["check_name"] == "tax_credit_adj_billed_equals_effective"].iloc[0]
+        gcp_row = report[report["check_name"] == "gcp_credits_reconciled"].iloc[0]
+        self.assertEqual(tax_row["status"], "FAIL")
+        self.assertEqual(gcp_row["status"], "FAIL")
+
+    def test_missing_order_date_fails_orders_coverage_check(self) -> None:
+        incomplete_orders = self.base_orders.iloc[1:].copy()
+        report = run_focus_validations(self.base_focus, incomplete_orders)
+        row = report[report["check_name"] == "orders_coverage_complete"].iloc[0]
+        self.assertEqual(row["status"], "FAIL")
+        self.assertGreaterEqual(int(row["failed_rows"]), 1)
+
+
 if __name__ == "__main__":
     unittest.main()
