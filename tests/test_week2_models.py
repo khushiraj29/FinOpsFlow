@@ -101,5 +101,53 @@ class TestWeek2MetricsAndModels(unittest.TestCase):
         )
 
 
+class TestWeek2EdgeCases(unittest.TestCase):
+    """Verify edge cases across metrics, anomaly baselines, and forecasting horizons."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        raw_focus, raw_orders = generate_finops_data()
+        cls.focus_df = clean_focus_dataframe(raw_focus)
+        cls.orders_df = clean_orders_dataframe(raw_orders)
+
+    def test_zero_std_constant_spend_yields_no_false_anomalies(self) -> None:
+        flat_df = self.focus_df[
+            (self.focus_df["ChargeCategory"] == "Usage")
+            & (self.focus_df["SubAccountId"] == "100000000101")
+            & (self.focus_df["ServiceName"] == "Amazon EC2")
+        ].iloc[:20].copy()
+        flat_df["EffectiveCost"] = 410.00
+
+        daily_sub, anomalies = detect_spend_anomalies(flat_df, window_days=7, z_threshold=3.0)
+        self.assertEqual(len(daily_sub), 20)
+        self.assertTrue((daily_sub["z_score"] == 0.0).all())
+        self.assertTrue(anomalies.empty)
+
+    def test_high_z_threshold_isolates_sept_14_onset_spike(self) -> None:
+        _, anomalies = detect_spend_anomalies(self.focus_df, window_days=7, z_threshold=5.0)
+        self.assertEqual(len(anomalies), 1)
+        self.assertEqual(anomalies.iloc[0]["ChargeDate"], pd.Timestamp("2026-09-14"))
+        self.assertEqual(anomalies.iloc[0]["driver_job"], "embedding-backfill")
+
+    def test_single_provider_slice_handles_missing_storage_and_commitments(self) -> None:
+        gcp_only = self.focus_df[self.focus_df["ProviderName"] == "Google Cloud"].copy()
+        eff = compute_resource_efficiency(gcp_only)
+        self.assertEqual(eff["cost_per_gb_stored"], 0.0)
+        self.assertGreater(eff["cost_per_1m_tokens"], 0.0)
+
+        by_provider, _, _ = compute_spend_breakdown(gcp_only)
+        self.assertEqual(len(by_provider), 1)
+        self.assertAlmostEqual(float(by_provider.iloc[0]["share_pct"]), 100.0, places=2)
+
+    def test_custom_forecast_holdout_and_horizon_lengths(self) -> None:
+        eval_df, holdout_df, future_df = forecast_daily_spend(
+            self.focus_df, test_days=30, horizon_days=14
+        )
+        self.assertEqual(len(future_df), 14)
+        self.assertEqual(int((holdout_df["split"] == "Holdout").sum()), 30)
+        self.assertTrue((eval_df["mae"] >= 0.0).all())
+        self.assertTrue((eval_df["rmse"] >= eval_df["mae"]).all())
+
+
 if __name__ == "__main__":
     unittest.main()
