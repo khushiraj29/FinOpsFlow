@@ -41,6 +41,17 @@ class TestFinOpsFlowDashboard(unittest.TestCase):
         self.assertFalse(at.exception, [e.value for e in at.exception])
         self.assertEqual(len(at.tabs), 4)
 
+    def test_forecast_sliders_and_csv_export_buttons_render(self) -> None:
+        at = AppTest.from_file(APP_PATH, default_timeout=60)
+        at.run()
+        self.assertFalse(at.exception, [e.value for e in at.exception])
+
+        # Adjust holdout window (slider 1) and forward horizon (slider 2)
+        at.slider[1].set_value(45).run()
+        at.slider[2].set_value(21).run()
+        self.assertFalse(at.exception, [e.value for e in at.exception])
+        self.assertGreaterEqual(len(at.get("download_button")), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -375,6 +375,12 @@ def main() -> None:
                 width="stretch",
                 hide_index=True,
             )
+            st.download_button(
+                label="Download Flagged Anomalies (CSV)",
+                data=anomalies_df[disp_cols].to_csv(index=False).encode("utf-8"),
+                file_name="finopsflow_anomalies.csv",
+                mime="text/csv",
+            )
         else:
             st.info("No anomalies exceed the selected Z-score threshold.")
 
@@ -465,6 +471,12 @@ def main() -> None:
             ),
             width="stretch",
             hide_index=True,
+        )
+        st.download_button(
+            label="Download Forward Spend Forecast (CSV)",
+            data=future_df.to_csv(index=False).encode("utf-8"),
+            file_name="finopsflow_forecast.csv",
+            mime="text/csv",
         )
 
         st.divider()
