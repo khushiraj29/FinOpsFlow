@@ -81,10 +81,19 @@ def main() -> None:
         default=all_providers,
     )
 
+    team_series = focus_df["tag_team"].fillna("Untagged").astype(str)
+    all_teams = sorted(team_series.unique().tolist())
+    selected_teams = st.sidebar.multiselect(
+        "Teams (Tags.team)",
+        options=all_teams,
+        default=all_teams,
+    )
+
     filtered_focus = focus_df[
         (focus_df["ChargeDate"] >= start_dt)
         & (focus_df["ChargeDate"] <= end_dt)
         & (focus_df["ProviderName"].isin(selected_providers))
+        & (team_series.isin(selected_teams))
     ].copy()
 
     filtered_orders = orders_df[
@@ -229,6 +238,26 @@ def main() -> None:
         r1.metric("Storage Cost per GB-Day", f"${eff_stats['cost_per_gb_stored']:.5f}")
         r2.metric("AI Cost per 1M Tokens", f"${eff_stats['cost_per_1m_tokens']:.4f}")
         r3.metric("Billed vs. Effective Delta", f"${kpis['billed_vs_effective_delta']:,.2f}")
+
+        with st.expander("View Monthly Unit Economics Table & Export CSV", expanded=False):
+            st.dataframe(
+                monthly_ue.assign(
+                    billed_cost=lambda d: d["billed_cost"].map(lambda v: f"${v:,.2f}"),
+                    effective_cost=lambda d: d["effective_cost"].map(lambda v: f"${v:,.2f}"),
+                    usage_effective_cost=lambda d: d["usage_effective_cost"].map(lambda v: f"${v:,.2f}"),
+                    orders=lambda d: d["orders"].map(lambda v: f"{int(v):,}"),
+                    cost_per_1k_orders=lambda d: d["cost_per_1k_orders"].map(lambda v: f"${v:.2f}"),
+                    usage_cost_per_1k_orders=lambda d: d["usage_cost_per_1k_orders"].map(lambda v: f"${v:.2f}"),
+                ),
+                width="stretch",
+                hide_index=True,
+            )
+            st.download_button(
+                label="Download Monthly Unit Economics (CSV)",
+                data=monthly_ue.to_csv(index=False).encode("utf-8"),
+                file_name="finopsflow_monthly_unit_economics.csv",
+                mime="text/csv",
+            )
 
     # =========================================================================
     # TAB 2: MULTI-CLOUD & ALLOCATION
@@ -412,83 +441,92 @@ def main() -> None:
         with col_s2:
             horizon_days = st.slider("Forward Forecast Horizon (Days)", min_value=14, max_value=90, value=30, step=7)
 
-        eval_df, holdout_df, future_df = forecast_daily_spend(
-            filtered_focus, test_days=test_days, horizon_days=horizon_days
+        usage_days = int(
+            filtered_focus.loc[filtered_focus["ChargeCategory"] == "Usage", "ChargeDate"].nunique()
         )
-        recs = generate_recommendations(filtered_focus, filtered_orders)
+        if usage_days < max(35, test_days + 14):
+            st.info(
+                f"Selected filters contain only {usage_days} day(s) of Usage spend. "
+                "Widen the date range, provider, or team filters to run holdout forecasting."
+            )
+        else:
+            eval_df, holdout_df, future_df = forecast_daily_spend(
+                filtered_focus, test_days=test_days, horizon_days=horizon_days
+            )
+            recs = generate_recommendations(filtered_focus, filtered_orders)
 
-        st.subheader("Daily Usage EffectiveCost: Actual vs. Holdout & Forward Forecast")
-        fig_fc = go.Figure()
-        fig_fc.add_trace(
-            go.Scatter(
-                x=holdout_df["ChargeDate"],
-                y=holdout_df["actual_spend"],
-                name="Actual Usage Spend",
-                line=dict(color="#636EFA", width=1.8),
-            )
-        )
-        holdout_only = holdout_df[holdout_df["split"] == "Holdout"]
-        fig_fc.add_trace(
-            go.Scatter(
-                x=holdout_only["ChargeDate"],
-                y=holdout_only["best_forecast"],
-                name=f"Holdout Prediction ({holdout_only['best_model_name'].iloc[0]})",
-                line=dict(color="#FFA15A", width=2.2, dash="dash"),
-            )
-        )
-        fig_fc.add_trace(
-            go.Scatter(
-                x=future_df["ChargeDate"],
-                y=future_df["forecast_spend"],
-                name=f"{horizon_days}-Day Forward Forecast",
-                line=dict(color="#00CC96", width=2.5),
-            )
-        )
-        fig_fc.add_trace(
-            go.Scatter(
-                x=pd.concat([future_df["ChargeDate"], future_df["ChargeDate"][::-1]]),
-                y=pd.concat([future_df["upper_95"], future_df["lower_95"][::-1]]),
-                fill="toself",
-                fillcolor="rgba(0, 204, 150, 0.15)",
-                line=dict(color="rgba(255,255,255,0)"),
-                hoverinfo="skip",
-                name="95% Prediction Band",
-            )
-        )
-        fig_fc.update_layout(height=400, yaxis_title="Daily Usage EffectiveCost ($)", margin=dict(t=20, b=20))
-        st.plotly_chart(fig_fc, width="stretch")
-
-        st.subheader("Model Evaluation Results (Holdout Window)")
-        st.dataframe(
-            eval_df.assign(
-                mae=lambda d: d["mae"].map(lambda v: f"${v:,.2f}"),
-                rmse=lambda d: d["rmse"].map(lambda v: f"${v:,.2f}"),
-                mape_pct=lambda d: d["mape_pct"].map(lambda v: f"{v:.2f}%"),
-                forecast_variance_rate_pct=lambda d: d["forecast_variance_rate_pct"].map(lambda v: f"{v:+.2f}%"),
-                forecast_accuracy_pct=lambda d: d["forecast_accuracy_pct"].map(lambda v: f"{v:.2f}%"),
-                holdout_actual_total=lambda d: d["holdout_actual_total"].map(lambda v: f"${v:,.2f}"),
-                holdout_forecast_total=lambda d: d["holdout_forecast_total"].map(lambda v: f"${v:,.2f}"),
-            ),
-            width="stretch",
-            hide_index=True,
-        )
-        st.download_button(
-            label="Download Forward Spend Forecast (CSV)",
-            data=future_df.to_csv(index=False).encode("utf-8"),
-            file_name="finopsflow_forecast.csv",
-            mime="text/csv",
-        )
-
-        st.divider()
-        st.subheader("Quantified FinOps Optimization Recommendations")
-        for rec in recs:
-            with st.container(border=True):
-                st.markdown(f"**[{rec['priority']} Priority · {rec['category']}] {rec['title']}**")
-                st.write(rec["finding"])
-                st.caption(
-                    f"**Estimated Financial Impact:** ${rec['estimated_annual_impact_usd']:,.2f} · "
-                    f"**Recommended Action:** {rec['action']}"
+            st.subheader("Daily Usage EffectiveCost: Actual vs. Holdout & Forward Forecast")
+            fig_fc = go.Figure()
+            fig_fc.add_trace(
+                go.Scatter(
+                    x=holdout_df["ChargeDate"],
+                    y=holdout_df["actual_spend"],
+                    name="Actual Usage Spend",
+                    line=dict(color="#636EFA", width=1.8),
                 )
+            )
+            holdout_only = holdout_df[holdout_df["split"] == "Holdout"]
+            fig_fc.add_trace(
+                go.Scatter(
+                    x=holdout_only["ChargeDate"],
+                    y=holdout_only["best_forecast"],
+                    name=f"Holdout Prediction ({holdout_only['best_model_name'].iloc[0]})",
+                    line=dict(color="#FFA15A", width=2.2, dash="dash"),
+                )
+            )
+            fig_fc.add_trace(
+                go.Scatter(
+                    x=future_df["ChargeDate"],
+                    y=future_df["forecast_spend"],
+                    name=f"{horizon_days}-Day Forward Forecast",
+                    line=dict(color="#00CC96", width=2.5),
+                )
+            )
+            fig_fc.add_trace(
+                go.Scatter(
+                    x=pd.concat([future_df["ChargeDate"], future_df["ChargeDate"][::-1]]),
+                    y=pd.concat([future_df["upper_95"], future_df["lower_95"][::-1]]),
+                    fill="toself",
+                    fillcolor="rgba(0, 204, 150, 0.15)",
+                    line=dict(color="rgba(255,255,255,0)"),
+                    hoverinfo="skip",
+                    name="95% Prediction Band",
+                )
+            )
+            fig_fc.update_layout(height=400, yaxis_title="Daily Usage EffectiveCost ($)", margin=dict(t=20, b=20))
+            st.plotly_chart(fig_fc, width="stretch")
+
+            st.subheader("Model Evaluation Results (Holdout Window)")
+            st.dataframe(
+                eval_df.assign(
+                    mae=lambda d: d["mae"].map(lambda v: f"${v:,.2f}"),
+                    rmse=lambda d: d["rmse"].map(lambda v: f"${v:,.2f}"),
+                    mape_pct=lambda d: d["mape_pct"].map(lambda v: f"{v:.2f}%"),
+                    forecast_variance_rate_pct=lambda d: d["forecast_variance_rate_pct"].map(lambda v: f"{v:+.2f}%"),
+                    forecast_accuracy_pct=lambda d: d["forecast_accuracy_pct"].map(lambda v: f"{v:.2f}%"),
+                    holdout_actual_total=lambda d: d["holdout_actual_total"].map(lambda v: f"${v:,.2f}"),
+                    holdout_forecast_total=lambda d: d["holdout_forecast_total"].map(lambda v: f"${v:,.2f}"),
+                ),
+                width="stretch",
+                hide_index=True,
+            )
+            st.download_button(
+                label="Download Forward Spend Forecast (CSV)",
+                data=future_df.to_csv(index=False).encode("utf-8"),
+                file_name="finopsflow_forecast.csv",
+                mime="text/csv",
+            )
+
+            st.divider()
+            st.subheader("Quantified FinOps Optimization Recommendations")
+            for rec in recs:
+                with st.container(border=True):
+                    st.markdown(f"**[{rec['priority']} Priority · {rec['category']}] {rec['title']}**")
+                    st.write(rec["finding"])
+                    st.caption(
+                        f"**Estimated Financial Impact:** ${rec['estimated_annual_impact_usd']:,.2f} · "
+                        f"**Recommended Action:** {rec['action']}"
+                    )
 
 
 if __name__ == "__main__":

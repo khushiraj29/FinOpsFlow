@@ -50,7 +50,17 @@ class TestFinOpsFlowDashboard(unittest.TestCase):
         at.slider[1].set_value(45).run()
         at.slider[2].set_value(21).run()
         self.assertFalse(at.exception, [e.value for e in at.exception])
-        self.assertGreaterEqual(len(at.get("download_button")), 2)
+        self.assertGreaterEqual(len(at.get("download_button")), 3)
+
+    def test_team_sidebar_filter_updates_cleanly(self) -> None:
+        at = AppTest.from_file(APP_PATH, default_timeout=60)
+        at.run()
+        self.assertFalse(at.exception, [e.value for e in at.exception])
+
+        # Filter sidebar Teams multiselect (index 1) to ml-research
+        at.sidebar.multiselect[1].set_value(["ml-research"]).run()
+        self.assertFalse(at.exception, [e.value for e in at.exception])
+        self.assertEqual(len(at.tabs), 4)
 
 
 if __name__ == "__main__":
