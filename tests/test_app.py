@@ -1,5 +1,6 @@
 """Automated Streamlit AppTest suite for the Week 3 FinOpsFlow dashboard."""
 
+from datetime import date
 from pathlib import Path
 import unittest
 from streamlit.testing.v1 import AppTest
@@ -61,6 +62,36 @@ class TestFinOpsFlowDashboard(unittest.TestCase):
         at.sidebar.multiselect[1].set_value(["ml-research"]).run()
         self.assertFalse(at.exception, [e.value for e in at.exception])
         self.assertEqual(len(at.tabs), 4)
+
+
+class TestFinOpsFlowDashboardEdgeCases(unittest.TestCase):
+    """Verify edge-case UI behavior for empty filters, date slicing, and subaccount drill-down."""
+
+    def test_empty_provider_filter_shows_warning_without_exception(self) -> None:
+        at = AppTest.from_file(APP_PATH, default_timeout=60)
+        at.run()
+        self.assertFalse(at.exception, [e.value for e in at.exception])
+
+        at.sidebar.multiselect[0].set_value([]).run()
+        self.assertFalse(at.exception, [e.value for e in at.exception])
+        self.assertGreaterEqual(len(at.warning), 1)
+
+    def test_short_date_window_triggers_forecast_guard_and_subaccount_select(self) -> None:
+        at = AppTest.from_file(APP_PATH, default_timeout=60)
+        at.run()
+        self.assertFalse(at.exception, [e.value for e in at.exception])
+
+        # Switch Tab 3 SubAccountId selector to ml-sandbox
+        at.selectbox[0].set_value("100000000102").run()
+        self.assertFalse(at.exception, [e.value for e in at.exception])
+
+        # Narrow Billing Date Range to 30 days in September (triggers Tab 4 st.info guard)
+        at.sidebar.date_input[0].set_value((date(2026, 9, 1), date(2026, 9, 30))).run()
+        self.assertFalse(at.exception, [e.value for e in at.exception])
+        self.assertTrue(
+            any("Usage spend" in msg.value for msg in at.info),
+            [msg.value for msg in at.info],
+        )
 
 
 if __name__ == "__main__":
